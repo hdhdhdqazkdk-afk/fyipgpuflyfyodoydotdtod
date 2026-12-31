@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ลอกลายลงกระดาษ</title>
+<meta name="claude:search" content="แอปลอกลายรูปภาพลงกระดาษ (tracing app, lightbox, camera lucida). เลือกรูป แล้ววางกระดาษทับจอ หรือใช้กล้องซ้อนรูปจางๆ บนกระดาษ ปรับขนาด หมุนกลับด้าน ทำเป็นลายเส้น และล็อกจอได้">
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9eef2;--ink:#16324a;--line:#b9c8d4;--blue:#1f5fbf;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1e2b;--ink:#e3edf5;--line:#34495c;--blue:#7fb0ff;--on:#0f1e2b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1e2b;--ink:#e3edf5;--line:#34495c;--blue:#7fb0ff;--on:#0f1e2b;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:300 15px/1.5 Mitr,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+#stage{flex:1;position:relative;overflow:hidden;background:#fff;touch-action:none;min-height:0}
+video,#art{position:absolute;inset:0;width:100%;height:100%}
+video{object-fit:cover;display:none}
+#art{display:block}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px;color:#16324a}
+#panel{padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,.pick{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;flex:1;text-align:center;white-space:nowrap}
+.pick,button.main,button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:var(--on)}
+:focus-visible,.pick:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=range]{flex:1;accent-color:var(--blue)}
+#msg{margin:0;font-size:13px}
+#exit,#unlock{display:none;position:absolute;right:10px;bottom:10px;flex:none;background:#fff;color:#16324a;opacity:.7}
+.full #panel,.locked #panel{display:none}.full:not(.locked) #exit{display:block}.locked #unlock{display:block}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="cam" autoplay playsinline muted></video>
+  <canvas id="art"></canvas>
+  <div id="empty"><b style="font-weight:500;font-size:22px">เลือกรูปที่อยากวาด</b><span>แล้ววางกระดาษบางทับจอ ลากเส้นตามได้เลย</span><label class="pick" style="flex:none">เลือกรูป<input type="file" accept="image/*"></label></div>
+  <button id="exit">ออกจากเต็มจอ</button>
+  <button id="unlock">กดค้างเพื่อปลดล็อก</button>
+</div>
+<div id="panel">
+  <p id="msg">ลากเพื่อย้ายรูป ใช้สองนิ้วเพื่อย่อขยาย</p>
+  <div class="row"><button id="mBox" aria-pressed="true">ทับจอ</button><button id="mCam" aria-pressed="false">ใช้กล้อง</button></div>
+  <div class="row"><span>ความชัดของรูป</span><input id="op" type="range" min="10" max="100" value="100" aria-label="ความชัดของรูป"></div>
+  <div class="row"><button id="lines" aria-pressed="false">ลายเส้น</button><button id="flip" aria-pressed="false">กลับซ้ายขวา</button><button id="grid" aria-pressed="false">ตาราง</button></div>
+  <div class="row"><label class="pick">เปลี่ยนรูป<input type="file" accept="image/*"></label><button id="fit">จัดพอดีจอ</button><button id="full">เต็มจอ</button><button id="lock" class="main">ล็อกแล้ววาด</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),stage=$('stage'),cv=$('art'),g=cv.getContext('2d'),cam=$('cam');
+let img=null,edge=null,x=0,y=0,s=1,flip=false,lines=false,grid=false,locked=false,stream=null,wake=null;
+const say=t=>$('msg').textContent=t;
+function size(){const d=devicePixelRatio||1;cv.width=stage.clientWidth*d;cv.height=stage.clientHeight*d;g.setTransform(d,0,0,d,0,0);draw()}
+function draw(){
+  const W=stage.clientWidth,H=stage.clientHeight;g.clearRect(0,0,W,H);if(!img)return;
+  const src=lines?(edge||(edge=makeLines(img))):img,w=img.width*s,h=img.height*s;
+  g.save();g.translate(W/2+x,H/2+y);if(flip)g.scale(-1,1);g.globalAlpha=$('op').value/100;g.drawImage(src,-w/2,-h/2,w,h);
+  if(grid){g.globalAlpha=.7;g.strokeStyle='#e0435c';g.lineWidth=1;g.beginPath();for(let i=0;i<=4;i++){const a=-w/2+w*i/4,b=-h/2+h*i/4;g.moveTo(a,-h/2);g.lineTo(a,h/2);g.moveTo(-w/2,b);g.lineTo(w/2,b)}g.stroke()}
+  g.restore();
+}
+function makeLines(src){
+  const w=src.width,h=src.height,c=document.createElement('canvas');c.width=w;c.height=h;const k=c.getContext('2d');
+  k.fillStyle='#fff';k.fillRect(0,0,w,h);k.filter='blur(1px)';k.drawImage(src,0,0);
+  const a=k.getImageData(0,0,w,h).data,l=new Float32Array(w*h),out=k.createImageData(w,h);
+  for(let i=0;i<w*h;i++)l[i]=a[i*4]*.3+a[i*4+1]*.59+a[i*4+2]*.11;
+  for(let Y=0;Y<h;Y++)for(let X=0;X<w;X++){const i=Y*w+X;let m=0;
+    if(X&&Y&&X<w-1&&Y<h-1){const p=(dx,dy)=>l[i+dx+dy*w];
+      m=Math.hypot(p(1,-1)+2*p(1,0)+p(1,1)-p(-1,-1)-2*p(-1,0)-p(-1,1),p(-1,1)+2*p(0,1)+p(1,1)-p(-1,-1)-2*p(0,-1)-p(1,-1))}
+    const dark=m>60,o=i*4;out.data[o]=out.data[o+1]=out.data[o+2]=dark?20:255;out.data[o+3]=dark?255:(stream?0:255)}
+  k.putImageData(out,0,0);return c;
+}
+function fit(){if(!img)return;s=Math.min(stage.clientWidth/img.width,stage.clientHeight/img.height)*.92;x=y=0;draw()}
+function use(url,save){
+  const i=new Image();i.onload=()=>{const r=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement('canvas');
+    c.width=Math.max(1,i.width*r|0);c.height=Math.max(1,i.height*r|0);c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+    img=c;edge=null;$('empty').style.display='none';fit();
+    if(save)try{localStorage.setItem('trace-img',c.toDataURL('image/png'))}catch(e){}};
+  i.onerror=()=>say('เปิดไฟล์นี้ไม่ได้ ลองใช้รูป JPG หรือ PNG');i.src=url;
+}
+document.querySelectorAll('input[type=file]').forEach(f=>f.onchange=()=>{const file=f.files[0];if(!file)return;const r=new FileReader();r.onload=()=>use(r.result,true);r.readAsDataURL(file);f.value=''});
+function mode(useCam){
+  $('mCam').setAttribute('aria-pressed',useCam);$('mBox').setAttribute('aria-pressed',!useCam);
+  cam.style.display=useCam?'block':'none';stage.style.background=useCam?'#000':'#fff';
+  $('op').value=useCam?45:100;edge=null;draw();
+}
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+$('mBox').onclick=()=>{stop();mode(false);say('เร่งแสงจอให้สุด แล้ววางกระดาษบางทับ')};
+$('mCam').onclick=async()=>{
+  full(true);if(stream)return;
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});mode(true);cam.muted=true;cam.srcObject=stream;await cam.play();setTimeout(()=>{if(stream&&!cam.videoWidth)say('กล้องยังไม่ส่งภาพ ปิดแอปอื่นที่ใช้กล้องอยู่ แล้วรีเฟรชหน้า')},3000);say('กล้องเปิดอยู่ วางมือถือบนแก้วเหนือกระดาษ แล้วมองจอขณะวาด')}
+  catch(e){full(false);stop();mode(false);say('เปิดกล้องตรงนี้ไม่ได้ ลองเปิดลิงก์ในเบราว์เซอร์ (Safari/Chrome) และอนุญาตกล้อง')}
+};
+$('op').oninput=draw;
+const toggle=(id,fn)=>$(id).onclick=()=>{const v=$(id).getAttribute('aria-pressed')!=='true';$(id).setAttribute('aria-pressed',v);fn(v);draw()};
+toggle('flip',v=>flip=v);toggle('lines',v=>lines=v);toggle('grid',v=>grid=v);
+$('fit').onclick=fit;
+const pts=new Map();
+cv.onpointerdown=e=>{if(!locked){cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY])}};
+cv.onpointerup=cv.onpointercancel=e=>pts.delete(e.pointerId);
+cv.onpointermove=e=>{
+  if(locked||!pts.has(e.pointerId))return;
+  const before=[...pts.values()];pts.set(e.pointerId,[e.clientX,e.clientY]);const after=[...pts.values()];
+  const mid=a=>[a.reduce((t,p)=>t+p[0],0)/a.length,a.reduce((t,p)=>t+p[1],0)/a.length];
+  const a=mid(before),b=mid(after);
+  if(after.length===2){const d=q=>Math.hypot(q[0][0]-q[1][0],q[0][1]-q[1][1]),k=d(after)/(d(before)||1),r=stage.getBoundingClientRect();
+    const cx=a[0]-r.left-r.width/2,cy=a[1]-r.top-r.height/2;x=cx+(x-cx)*k;y=cy+(y-cy)*k;s*=k}
+  x+=b[0]-a[0];y+=b[1]-a[1];draw();
+};
+cv.onwheel=e=>{if(locked)return;e.preventDefault();s*=e.deltaY<0?1.08:.93;draw()};
+async function lock(v){
+  if(v&&!img){say('เลือกรูปก่อน แล้วค่อยล็อก');return}
+  locked=v;pts.clear();document.body.classList.toggle('locked',v);
+  const k=s,ox=x,oy=y;size();s=k;x=ox;y=oy;draw();
+  try{if(v)wake=await navigator.wakeLock.request('screen');else if(wake){await wake.release();wake=null}}catch(e){}
+}
+$('lock').onclick=()=>lock(true);
+function full(v){
+  document.body.classList.toggle('full',v);
+  try{const p=v?document.documentElement.requestFullscreen():document.fullscreenElement&&document.exitFullscreen();if(p)p.catch(()=>{})}catch(e){}
+}
+$('full').onclick=()=>full(true);$('exit').onclick=()=>full(false);
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('full')});
+let hold;
+$('unlock').onpointerdown=()=>hold=setTimeout(()=>lock(false),1000);
+$('unlock').onpointerup=$('unlock').onpointerleave=$('unlock').onpointercancel=()=>clearTimeout(hold);
+$('unlock').onkeydown=e=>{if(e.key==='Enter')lock(false)};
+$('unlock').oncontextmenu=e=>e.preventDefault();
+new ResizeObserver(size).observe(stage);
+try{const saved=localStorage.getItem('trace-img');if(saved)use(saved)}catch(e){}
+</script>
+</body>
+</html>
