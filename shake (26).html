@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>เขย่าตามบีต</title>
+<meta name="claude:search" content="แอปให้รูปและคลิปขยับตามมือถือ สั่นตามบีตของเสียง (beat vibration media player). เพิ่มไฟล์จากแกลเลอรี เลือกเสียงและช่วงเสียง ปรับระดับการสั่น">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:#140f1f;color:#f4efff;font:15px/1.5 system-ui,sans-serif;display:flex;flex-direction:column}
+#stage{flex:1;min-height:35%;overflow:hidden;position:relative;background:#000;touch-action:none;display:flex;align-items:center;justify-content:center}
+#view{max-width:90%;max-height:90%;display:none}
+#hint{position:absolute;padding:20px;text-align:center}
+#panel{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:6px;width:168px;max-height:calc(100% - 64px);overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px;font-size:11px;background:#140f1fcc;border-radius:10px}
+#panel label:not(.pick){flex-direction:column;align-items:stretch;gap:0}
+#panel label>span{width:auto}
+#panel .row{flex-direction:column;gap:4px}
+#panel select,#panel input,#panel button,#panel .pick{font-size:11px;padding:4px 6px;flex:none;width:100%}
+#panel input[type=range]{padding:0}
+#panel input[type=file]{width:1px;padding:0}
+#panel.min>:not(#toggle){display:none}
+#panel.min{width:64px}
+label{display:flex;gap:8px;align-items:center}
+label>span{flex:none;width:92px}
+select,input,button,.pick{font:inherit;color:#f4efff;background:#251c38;border:1px solid #57447f;border-radius:8px;padding:8px;min-width:0;flex:1}
+input[type=range]{padding:0;accent-color:#ff5c9d}
+.row{display:flex;gap:8px}
+.pick{background:#ff5c9d;color:#1b0712;justify-content:center;text-align:center;cursor:pointer}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#msg{margin:0;font-size:13px;color:#c9b9ee}
+#ring{display:none;position:absolute;left:0;top:0;border:3px solid #ff5c9d;border-radius:50%;box-shadow:0 0 0 1px #fff;touch-action:none;transform:translate(-50%,-50%)}
+#gate{position:fixed;inset:0;z-index:9;background:#140f1f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px}
+#gate input,#gate button{flex:none;width:200px;text-align:center}
+#gate[hidden]{display:none}
+body.fill #view{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+#back{position:absolute;inset:0;width:100%;height:100%;filter:blur(18px) brightness(.5);transform:scale(1.15);display:none}body.fill #back{display:block}
+#view,#hint,iframe{position:relative;z-index:1}#ring{z-index:2}
+body.clean #panel,body.clean #bar{display:none!important}
+#peek{display:none;position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:6px;z-index:8;flex:none;opacity:.35;padding:4px 10px}body.clean #peek{display:block}
+#bar{position:fixed;left:6px;right:6px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);display:flex;gap:6px;align-items:center;background:#140f1fcc;border-radius:10px;padding:4px 8px;font-size:11px;z-index:5}
+#bar button{flex:none;padding:4px 10px}#bar input{flex:1;padding:0;accent-color:#ff0033}
+#panel{bottom:auto;z-index:6}
+iframe{border:0;width:100%;height:100%;display:none;touch-action:auto}
+#stage,#stage *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#view{pointer-events:none;-webkit-user-drag:none}
+#gl{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:none}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;display:none}
+#load{position:fixed;left:6px;top:calc(env(safe-area-inset-top,0px) + 6px);width:160px;z-index:8;background:#140f1fdd;border-radius:10px;padding:6px 8px;font-size:11px;pointer-events:none}#load[hidden]{display:none}#load progress{display:block;width:100%;accent-color:#ff5c9d}
+</style>
+</head>
+<body>
+<div id="gate"><b>ใส่รหัสเข้าเว็บ</b><input id="code" type="password" autocomplete="off" aria-label="รหัส"><button id="enter">เข้า</button><span id="wrong"></span></div>
+<button id="peek">☰</button><div id="stage"><canvas id="back" width="32" height="18"></canvas><video id="cam" muted playsinline></video><div id="hint">กด “เพิ่มรูป / คลิป” เพื่อเริ่ม</div><img id="view" alt=""><iframe id="tw" title="โพสต์จาก X"></iframe><canvas id="gl"></canvas><div id="ring"></div></div>
+<div id="load" hidden><span id="loadtext"></span><progress id="loadbar" max="100" value="0"></progress></div>
+<div id="panel">
+  <button id="toggle">ซ่อนเมนู</button>
+  <button id="holdbtn">โหมดวางแล้วสั่น: ปิด</button>
+  <button id="follow">ติดตามวัตถุ: ปิด</button>
+  <button id="updown">โหมดขึ้น-ลง: ปิด</button><button id="auto">หลุดแล้วหาเอง: เปิด</button>
+  <div class="row"><label class="pick">เพิ่มรูป / คลิป<input id="file" type="file" accept="image/*,video/*" multiple></label><label class="pick">เพิ่มเสียง<input id="afile" type="file" accept="audio/*" multiple></label><button id="clear">ลบรูป / คลิปทั้งหมด</button><button id="d3">โหมด 3D: ปิด</button><button id="v2">โหมด 3D v2: ปิด</button><button id="v3">โหมด 3D v3 (AI): ปิด</button><button id="pickbtn">เลือกจุดนูน: ปิด</button><button id="undo">ลบจุดนูนล่าสุด</button><button id="nobump">ลบจุดนูนทั้งหมด</button><button id="bgbtn">ลบพื้นหลัง: ปิด</button><button id="flipbtn">หันหลัง: ปิด</button><button id="hands">มืออยู่หน้าภาพ: ปิด</button><button id="front">กล้องหน้า: ปิด</button><button id="faceblur">เบลอหน้า: เปิด</button><button id="cambtn">โหมดกล้องหลัง: ปิด</button><button id="camfollow">ตามการขยับในกล้อง: เปิด</button><button id="torch">ไฟฉาย: ปิด</button><button id="low">โหมดมุมเสย: ปิด</button><button id="barbtn">ซ่อนแถบคลิป</button><button id="clean">ปิดเมนูทุกอัน</button><button id="hit">สั่นตอนกระแทก: เปิด</button><button id="full">เต็มจอ</button><button id="motor">สั่นมอเตอร์: เปิด</button></div>
+  <label><span>ความลึก 3D v2</span><input id="depth" type="range" min="0" max="100" value="70"></label>
+  <label><span>นูนหลุดจอ</span><input id="popz" type="range" min="0" max="100" value="70"></label>
+  <label><span>ความทึบวิดีโอ / รูป</span><input id="alpha" type="range" min="10" max="100" value="100"></label>
+  <label><span>ขนาดจุดนูน</span><input id="bsize" type="range" min="8" max="60" value="25"></label>
+  <label><span>ความนูนของจุด</span><input id="bstr" type="range" min="0" max="100" value="60"></label>
+  <label><span>ตัดพื้นหลังมาก-น้อย</span><input id="cut" type="range" min="5" max="90" value="35"></label>
+  <label><span>ซูม</span><input id="zoom" type="range" min="1" max="5" step="0.05" value="1"></label>
+  <label><span>รูป / คลิป</span><select id="show"></select></label>
+  <label><span>เสียงจาก</span><select id="sound"><option value="">คลิปที่แสดง</option></select></label>
+  <label><span>จับบีตจาก</span><select id="band"><option value="off">ปิด</option><option value="20,160" selected>เสียงเบส / กลอง</option><option value="300,2500">เสียงร้อง</option><option value="4000,12000">เสียงแหลม</option><option value="20,12000">ทุกเสียง</option></select></label>
+  <button id="zone">เปิดวงจับสั่น</button>
+  <label><span>ขนาดวง</span><input id="size" type="range" min="40" max="300" value="120"></label>
+  <label><span>ระดับสั่น</span><input id="level" type="range" min="0" max="100" value="50"></label>
+  <label><span>ความไวบีต</span><input id="sens" type="range" min="0" max="100" value="50"></label>
+  <div class="row"><button id="motion">เปิดขยับตามมือถือ</button><button id="test">ลองสั่น</button></div>
+  <div class="row"><input id="link" type="url" placeholder="วางลิงก์ทวีต (X)" aria-label="ลิงก์ทวีต"><button id="go" style="flex:none">เปิด</button></div>
+  <p id="msg">ลากนิ้วบนภาพ หรือเขย่ามือถือได้</p>
+</div>
+<div id="bar"><button id="play" aria-label="เล่นหรือหยุด">▶ / ❚❚</button><input id="seek" type="range" min="0" max="1000" value="0" aria-label="กรอ"><span id="time">0:00 / 0:00</span></div>
+<script>
+const $=id=>document.getElementById(id),stage=$('stage'),items=[];
+let view=$('view'),ac,an,data,avg=0,last=0,kick=0,tx=0,ty=0,x=0,y=0,soundEl=null;
+const say=t=>$('msg').textContent=t,level=()=>+$('level').value;
+const check=()=>{if($('code').value.trim().toUpperCase()==='GTB'){$('gate').hidden=true;try{sessionStorage.setItem('gtb','1')}catch(e){}$('motion').click()}else $('wrong').textContent='รหัสไม่ถูกต้อง'};
+$('enter').onclick=check;$('code').onkeydown=e=>{if(e.key==='Enter')check()};
+let three=false,motor=true,z=1,ox=0,oy=0,seeking=false,bx=null,by=null;
+const buzz=ms=>{if(motor&&level()&&navigator.vibrate)navigator.vibrate(Math.min(400,Math.max(80,ms*2)))};
+$('d3').onclick=()=>{three=!three;$('d3').textContent='โหมด 3D: '+(three?'เปิด':'ปิด')};
+$('motor').onclick=()=>{motor=!motor;$('motor').textContent='สั่นมอเตอร์: '+(motor?'เปิด':'ปิด');if(!motor&&navigator.vibrate)navigator.vibrate(0);else buzz(200)};
+const zoom=v=>{z=Math.min(5,Math.max(1,v));$('zoom').value=z;if(z===1)ox=oy=0;prev=null;tpl=null};
+$('zoom').oninput=()=>zoom(+$('zoom').value);
+$('full').onclick=async()=>{const v=document.body.classList.toggle('fill');$('full').textContent=v?'ออกจากเต็มจอ':'เต็มจอ';tpl=null;prev=null;
+  try{if(v){await document.documentElement.requestFullscreen()}
+    else if(document.fullscreenElement){await document.exitFullscreen()}}catch(e){}};
+$('clean').onclick=()=>document.body.classList.add('clean');
+$('peek').onclick=()=>document.body.classList.remove('clean');
+addEventListener('resize',()=>{tpl=null;prev=null});
+let hit=true,loud=0,lum=null,hitAt=0;
+$('hit').onclick=()=>{hit=!hit;$('hit').textContent='สั่นตอนกระแทก: '+(hit?'เปิด':'ปิด')};
+const tiny=document.createElement('canvas');tiny.width=16;tiny.height=9;const tg=tiny.getContext('2d',{willReadFrequently:true});
+function impact(){
+  const m=main();if(!m||m.paused){lum=null;return}
+  let bang=false;
+  if(an){an.getByteFrequencyData(data);let t=0;for(let i=1;i<500;i++)t+=data[i];const e=t/499;bang=loud>0&&e>55&&e>loud*1.35;loud=loud?loud*.92+e*.08:e}
+  if(view.tagName==='VIDEO'&&view.videoWidth){tg.drawImage(view,0,0,16,9);const q=tg.getImageData(0,0,16,9).data;let t=0;for(let i=0;i<q.length;i+=4)t+=q[i]+q[i+1]+q[i+2];const l=t/432;if(lum!==null&&l-lum>35)bang=true;lum=l}
+  if(bang&&Date.now()-hitAt>350){hitAt=Date.now();kick=level()/100;buzz(Math.round(60+level()*1.5))}
+}
+const main=()=>view.tagName==='VIDEO'&&view.style.display!=='none'?view:soundEl;
+const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+$('seek').oninput=()=>{const m=main();if(!m||!isFinite(m.duration))return;seeking=true;m.currentTime=$('seek').value/1000*m.duration;
+  if(soundEl&&soundEl!==m&&isFinite(soundEl.duration))soundEl.currentTime=m.currentTime%soundEl.duration;prev=null;tpl=null};
+$('seek').onchange=()=>seeking=false;
+function map(){const w=view.offsetWidth,h=view.offsetHeight,
+  k=Math.min(w/view.videoWidth,h/view.videoHeight)*z;return{k,x0:view.offsetLeft+w/2+x+ox-view.videoWidth*k/2,y0:view.offsetTop+h/2+y+oy-view.videoHeight*k/2}}
+function media(it){
+  if(!it.el){const m=document.createElement(it.type);m.onerror=()=>say('เปิดคลิปนี้ไม่ได้ ไฟล์อาจเสียหรือเครื่องไม่รองรับ');m.src=it.url;m.loop=true;m.playsInline=true;m.preload='auto';it.el=m}
+  return it.el;
+}
+function connect(m){
+  if(!ac){ac=new AudioContext();an=ac.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=.4;an.connect(ac.destination);data=new Uint8Array(an.frequencyBinCount)}
+  if(!m.node){m.node=ac.createMediaElementSource(m);m.node.connect(an)}
+  ac.resume();
+}
+function stopAll(){items.forEach(i=>i.el&&i.el.pause());if(navigator.vibrate)navigator.vibrate(0)}
+function select(){
+  stopAll();$('tw').style.display='none';
+  zoom(1);bank=[];const it=items[$('show').value];soundEl=$('sound').value===''?null:media(items[$('sound').value]);
+  view.style.display='none';
+  if(it){
+    const el=it.type==='img'?Object.assign(new Image(),{src:it.url,alt:it.name}):media(it);
+    el.id='view';view.replaceWith(el);view=el;el.style.display='block';$('hint').style.display='none';
+    if(it.type==='video'){el.muted=!!soundEl&&soundEl!==el;if(!soundEl)el.muted=false}
+  }
+}
+function play(){
+  const it=items[$('show').value],v=it&&it.type==='video'?media(it):null,a=soundEl||v;
+  if(!a){say('เลือกคลิปหรือไฟล์เสียงก่อน');return}
+  if(!a.paused){stopAll();return}
+  try{connect(a)}catch(e){say('เครื่องนี้จับบีตไม่ได้')}
+  a.muted=false;a.play().catch(()=>say('เล่นไฟล์นี้ไม่ได้'));
+  if(v&&v!==a){v.muted=true;v.play().catch(()=>{})}
+}
+const store=(mode,fn)=>new Promise(res=>{try{const o=indexedDB.open('shake',1);o.onupgradeneeded=()=>o.result.createObjectStore('f',{autoIncrement:true});
+  o.onsuccess=()=>{const t=o.result.transaction('f',mode),q=fn(t.objectStore('f'));t.oncomplete=()=>res(q.result);t.onerror=t.onabort=()=>res(null)};o.onerror=()=>res(null)}catch(e){res(null)}});
+function addFiles(list){
+  let first=null;
+  for(const f of list){
+    const type=f.type.startsWith('video')||/\.(mp4|m4v|webm|mov)$/i.test(f.name)?'video':f.type.startsWith('audio')?'audio':'img',n=items.length;
+    items.push({name:f.name,type,url:URL.createObjectURL(f)});
+    if(type!=='audio'){$('show').add(new Option(f.name,n));if(first===null)first=n}
+    if(type!=='img')$('sound').add(new Option(f.name,n));
+    if(type==='audio')$('sound').value=n;
+  }
+  if(first!==null)$('show').value=first;
+  select();
+}
+$('file').onchange=$('afile').onchange=e=>{const l=[...e.target.files];e.target.value='';addFiles(l);
+  l.forEach(f=>store('readwrite',o=>o.add(f)).then(k=>{if(k===null)say('ไฟล์ใหญ่เกินไป ถ้ารีเฟรชต้องเลือกใหม่')}))};
+$('clear').onclick=async()=>{stopAll();items.forEach(i=>{if(i.el){i.el.onerror=null;i.el.removeAttribute('src');i.el.load()}URL.revokeObjectURL(i.url)});items.length=0;
+  $('show').length=0;$('sound').length=1;$('tw').removeAttribute('src');bank=[];tpl=null;select();
+  const n=new Image();n.id='view';n.alt='';view.replaceWith(n);view=n;$('hint').style.display='';$('seek').value=0;$('time').textContent='0:00 / 0:00';
+  const ok=await store('readwrite',o=>o.clear());say(ok===null?'ลบจากหน้าจอแล้ว แต่ลบไฟล์ที่จำไว้ไม่สำเร็จ':'ลบรูปและคลิปทั้งหมดแล้ว')};
+$('show').onchange=$('sound').onchange=select;
+$('toggle').onclick=()=>$('toggle').textContent=$('panel').classList.toggle('min')?'เมนู':'ซ่อนเมนู';
+$('play').onclick=play;
+$('test').onclick=()=>{if(!navigator.vibrate){say('เครื่องหรือเบราว์เซอร์นี้สั่นไม่ได้');return}kick=level()/100;buzz(30+level()*3)};
+let drag=null;const pts=new Map();
+let pick=false,bumps=[],bumpSrc=null,rect=null,picking=null;
+const toUV=e=>{if(!rect)return null;const b=stage.getBoundingClientRect(),u=(e.clientX-b.left-rect.x)/rect.w,v=(e.clientY-b.top-rect.y)/rect.h;return u<0||v<0||u>1||v>1?null:[u,v]};
+let holdOn=false,holdAt=0,side=0;const held=new Map();
+const release=id=>{if(held.delete(id)&&!held.size){holdAt=0;if(navigator.vibrate)navigator.vibrate(0)}};
+const hold=e=>{const b=stage.getBoundingClientRect();held.set(e.pointerId,[(e.clientX-b.left)/b.width*2-1,(e.clientY-b.top)/b.height*2-1])};
+$('holdbtn').onclick=()=>{holdOn=!holdOn;$('holdbtn').textContent='โหมดวางแล้วสั่น: '+(holdOn?'เปิด':'ปิด');[...held.keys()].forEach(release);pts.clear();drag=null;tx=ty=0;
+  if(holdOn)say(navigator.vibrate?'วางนิ้วค้างบนจอ ภาพจะเด้งขึ้นลงแบบ 3D':'เครื่องนี้สั่นมอเตอร์ไม่ได้ แต่ภาพยังสั่นได้')};
+stage.oncontextmenu=stage.ondragstart=e=>e.preventDefault();
+const gap=()=>{const [a,c]=[...pts.values()];return Math.hypot(a[0]-c[0],a[1]-c[1])};
+let base=1,start=0;
+stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);if(pick){const q=toUV(e);if(q){bumps.push([q[0],q[1],$('bsize').value/100]);if(bumps.length>8)bumps.shift();picking=e.pointerId}return}if(holdOn){hold(e);return}pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2){start=gap()||1;base=z;drag=null;tx=ty=0}else drag=[e.clientX,e.clientY]};
+stage.onpointermove=e=>{if(picking===e.pointerId){const q=toUV(e),l=bumps[bumps.length-1];if(q&&l){l[0]=q[0];l[1]=q[1]}return}if(held.has(e.pointerId)){hold(e);return}if(!pts.has(e.pointerId))return;pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2)zoom(base*gap()/start);
+  else if(drag){const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(z>1){ox+=dx;oy+=dy;drag=[e.clientX,e.clientY]}else{tx=dx;ty=dy}}};
+stage.onpointerup=stage.onpointercancel=e=>{release(e.pointerId);if(picking===e.pointerId)picking=null;pts.delete(e.pointerId);drag=null;tx=ty=0};
+function onMotion(e){
+  const g=e.accelerationIncludingGravity;if(!g||g.x===null)return;
+  if(bx===null){bx=g.x;by=g.y}
+  bx+=(g.x-bx)*.03;by+=(g.y-by)*.03;
+  if(!drag){const lim=v=>Math.max(-45,Math.min(45,v)),mx=lim(-(g.x-bx)*7),my=lim((g.y-by)*10);
+    if(Math.abs(mx)>Math.abs(my)*1.2){tx=mx;ty=0}else{tx=0;ty=my}}
+  const a=e.acceleration;
+  if(a&&Math.hypot(a.x,a.y,a.z)>9&&Date.now()-last>250){last=Date.now();kick=level()/100;buzz(20+level()*2)}
+}
+$('motion').onclick=async()=>{
+  try{if(typeof DeviceMotionEvent.requestPermission==='function'&&await DeviceMotionEvent.requestPermission()!=='granted')throw 0;
+    addEventListener('devicemotion',onMotion);say('เปิดแล้ว ลองเอียงหรือเขย่ามือถือ')}catch(e){say('เบราว์เซอร์นี้ไม่ให้ใช้เซ็นเซอร์')}
+};
+$('go').onclick=()=>{
+  const m=$('link').value.match(/(?:twitter|x)\.com\/[^/]+\/status\/(\d+)/);
+  if(!m){say('ลิงก์ต้องเป็นแบบ x.com/ชื่อ/status/ตัวเลข');return}
+  stopAll();view.style.display='none';$('hint').style.display='none';
+  $('tw').src='https://platform.twitter.com/embed/Tweet.html?theme=dark&id='+m[1];$('tw').style.display='block';
+  say('ลิงก์ X ใช้ดูได้อย่างเดียว ถ้าจะใช้ติดตามหรือสั่น ให้บันทึกคลิปลงเครื่อง แล้วกด เพิ่มรูป / คลิป');
+};
+let zoneOn=false,rx=null,ry=null,prev=null;
+const ring=$('ring'),small=document.createElement('canvas');small.width=small.height=32;
+const sg=small.getContext('2d',{willReadFrequently:true});
+function place(){if(rx===null){rx=stage.clientWidth*.35;ry=stage.clientHeight*.5}ring.style.left=rx+'px';ring.style.top=ry+'px';ring.style.width=ring.style.height=$('size').value+'px';ring.style.opacity=1;ring.style.borderStyle='solid';prev=null;tpl=null}
+$('zone').onclick=()=>{zoneOn=!zoneOn;ring.style.display=zoneOn?'block':'none';$('zone').textContent=zoneOn?'ปิดวงจับสั่น':'เปิดวงจับสั่น';if(zoneOn){place();say('ลากวงไปตรงจุดที่ต้องการ แล้วกดเล่นคลิป')}};
+$('size').oninput=()=>{ring.style.width=ring.style.height=$('size').value+'px';prev=null};
+ring.onpointerdown=e=>{e.stopPropagation();ring.setPointerCapture(e.pointerId);ring.onpointermove(e)};
+ring.onpointermove=e=>{e.stopPropagation();if(ring.hasPointerCapture(e.pointerId)){bank=[];const b=stage.getBoundingClientRect();rx=e.clientX-b.left;ry=e.clientY-b.top;place()}};
+let follow=false,tpl=null,bank=[],sought=0;
+const big=document.createElement('canvas'),bg=big.getContext('2d',{willReadFrequently:true});
+$('follow').onclick=()=>{follow=!follow;$('follow').textContent='ติดตามวัตถุ: '+(follow?'เปิด':'ปิด');tpl=null;if(follow){bank=[];if(!zoneOn)$('zone').click();else place();say('แตะสิ่งที่ต้องการในคลิป วงจะตามมัน')}};
+stage.addEventListener('pointerdown',e=>{if(follow&&zoneOn&&!document.body.classList.contains('clean')){const b=stage.getBoundingClientRect();rx=e.clientX-b.left;ry=e.clientY-b.top;bank=[];place()}});
+let last160=null,updown=false,auto=true,lostAt=0,up=0,down=0;
+$('updown').onclick=()=>{updown=!updown;up=down=0;$('updown').textContent='โหมดขึ้น-ลง: '+(updown?'เปิด':'ปิด');if(updown&&!follow)$('follow').click()};
+$('auto').onclick=()=>{auto=!auto;$('auto').textContent='หลุดแล้วหาเอง: '+(auto?'เปิด':'ปิด')};
+function track(){
+  const W=160,H=Math.round(W*view.videoHeight/view.videoWidth),m=map(),k=m.k*view.videoWidth/W;
+  if(big.width!==W||big.height!==H){big.width=W;big.height=H;tpl=null;last160=null}
+  bg.drawImage(view,0,0,W,H);const p=bg.getImageData(0,0,W,H).data;
+  let cut=false;if(last160&&last160.length===p.length){let t=0,n=0;for(let i=0;i<p.length;i+=64){t+=Math.abs(p[i]-last160[i])+Math.abs(p[i+1]-last160[i+1])+Math.abs(p[i+2]-last160[i+2]);n+=3}cut=t/n>40}
+  const old=last160;last160=p;if(cut){tpl=null;up=down=0}
+  const grab=(cx,cy)=>{const a=[];for(let y=-8;y<8;y++)for(let x=-8;x<8;x++){const i=(Math.min(H-1,Math.max(0,cy+y))*W+Math.min(W-1,Math.max(0,cx+x)))*4;a.push(p[i],p[i+1],p[i+2])}return a};
+  const diff=(cx,cy,t,max)=>{let s=0,j=0;for(let y=-8;y<8&&s<max;y++)for(let x=-8;x<8;x++){const i=(Math.min(H-1,Math.max(0,cy+y))*W+Math.min(W-1,Math.max(0,cx+x)))*4;s+=Math.abs(p[i]-t[j++])+Math.abs(p[i+1]-t[j++])+Math.abs(p[i+2]-t[j++])}return s};
+  const show=(cx,cy)=>{cx=Math.max(8,Math.min(W-8,cx));cy=Math.max(8,Math.min(H-8,cy));rx=m.x0+cx*k;ry=m.y0+cy*k;ring.style.left=Math.max(20,Math.min(stage.clientWidth-20,rx))+'px';ring.style.top=Math.max(20,Math.min(stage.clientHeight-20,ry))+'px';ring.style.opacity=1;ring.style.borderStyle='solid'};
+  let px=Math.round((rx-m.x0)/k),py=Math.round((ry-m.y0)/k);
+  if(!tpl){
+    if(!bank.length){if(px<0||py<0||px>=W||py>=H)return;tpl=grab(px,py);bank=[tpl];ring.style.opacity=1;return}
+    ring.style.opacity=.9;ring.style.borderStyle='dashed';if(!lostAt)lostAt=Date.now();if(Date.now()-sought<250)return;sought=Date.now();
+    const gone=Date.now()-lostAt;let best=(auto&&gone>700?19:13)*768,found=null;
+    for(let cy=8;cy<H-8;cy+=2)for(let cx=8;cx<W-8;cx+=2)for(const t of bank){const d=diff(cx,cy,t,best);if(d<best){best=d;found=[cx,cy,t]}}
+    if(found){tpl=found[2].slice();show(found[0],found[1]);lostAt=0}
+    else if(auto&&gone>1500&&!cut&&old&&old.length===p.length){let top=20,spot=null;
+      for(let cy=8;cy<=H-8;cy+=8)for(let cx=8;cx<=W-8;cx+=8){let t=0;for(let y=-8;y<8;y+=2)for(let x=-8;x<8;x+=2){const i=((cy+y)*W+cx+x)*4;t+=Math.abs(p[i]-old[i])+Math.abs(p[i+1]-old[i+1])+Math.abs(p[i+2]-old[i+2])}if(t/192>top){top=t/192;spot=[cx,cy]}}
+      if(spot){tpl=grab(spot[0],spot[1]);bank=[tpl];show(spot[0],spot[1]);lostAt=0}}
+    return}
+  lostAt=0;
+  let best=1e9,bx=0,by=0;
+  for(let dy=-12;dy<=12;dy++)for(let dx=-12;dx<=12;dx++){const pen=(Math.abs(dx)+Math.abs(dy))*120,d=diff(px+dx,py+dy,tpl,best-pen)+pen;if(d<best){best=d;bx=dx;by=dy}}
+  if(best/768>32){tpl=null;return}
+  const now=grab(px+bx,py+by);
+  if(best/768<22&&diff(px+bx,py+by,bank[0],1e9)/768<35){tpl=tpl.map((v,i)=>v*.9+now[i]*.1);
+    if(best/768>12&&bank.every(t=>diff(px+bx,py+by,t,1e9)/768>12)){bank.push(now);if(bank.length>6)bank.splice(1,1)}}
+  show(px+bx,py+by);
+  if(updown){const th=Math.max(2,8-$('sens').value*.06);
+    if(by<0){up-=by;down=0}else if(by>0){if(up>=th){down+=by;if(down>=th){kick=level()/100;buzz(200);up=down=0}}else up=0}}
+  else if(Math.hypot(bx,by)>7-$('sens').value*.06&&Date.now()-last>200){last=Date.now();kick=level()/100;buzz(Math.round(15+level()*1.3))}
+}
+function watch(){
+  if(view.tagName!=='VIDEO'||view.paused||!view.videoWidth){prev=null;return}
+  if(follow){track();return}
+  const d=+$('size').value,m=map();
+  sg.clearRect(0,0,32,32);sg.drawImage(view,(rx-d/2-m.x0)/m.k,(ry-d/2-m.y0)/m.k,d/m.k,d/m.k,0,0,32,32);
+  const p=sg.getImageData(0,0,32,32).data;
+  if(prev){let s=0,n=0;for(let i=0;i<1024;i++){if(Math.hypot(i%32-15.5,(i>>5)-15.5)>16)continue;const o=i*4;s+=Math.abs(p[o]-prev[o])+Math.abs(p[o+1]-prev[o+1])+Math.abs(p[o+2]-prev[o+2]);n+=3}
+    if(s/n>30-$('sens').value*.27&&Date.now()-last>200){last=Date.now();kick=level()/100;buzz(Math.round(15+level()*1.3))}}
+  prev=p;
+}
+store('readonly',o=>o.getAll()).then(l=>{if(l&&l.length)addFiles(l)});
+try{if(sessionStorage.getItem('gtb')){$('gate').hidden=true;$('motion').click()}}catch(e){}
+$('barbtn').onclick=()=>{const off=$('bar').style.display!=='none';$('bar').style.display=off?'none':'flex';$('barbtn').textContent=off?'แสดงแถบคลิป':'ซ่อนแถบคลิป'};
+let v2=false,G=null,texSrc=null,turn=0;const mc=document.createElement('canvas'),mg=mc.getContext('2d'),tc=document.createElement('canvas'),tcg=tc.getContext('2d');
+function initGL(){
+  const gl=$('gl').getContext('webgl');if(!gl||!gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS))return null;
+  const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o},pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,`attribute vec2 a;uniform sampler2D t,p,dm;uniform float real,sel,str,pop;uniform vec3 b[8];uniform vec2 size,view,off,rot;uniform float amt;varying vec2 uv;varying float li;
+float lum(vec2 q){return dot(texture2D(t,q).rgb,vec3(.3,.59,.11));}
+void main(){uv=a;float d=.03;
+float l=(lum(a)*2.+lum(a+vec2(d,0.))+lum(a-vec2(d,0.))+lum(a+vec2(0.,d))+lum(a-vec2(0.,d)))/6.;
+float mv=0.;for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 q=a+vec2(float(i),float(j))*.025;mv+=abs(lum(q)-dot(texture2D(p,q).rgb,vec3(.3,.59,.11)));}
+mv=min(1.,mv/9.*4.);
+vec2 c=a*2.-1.;float dome=max(0.,1.-dot(c,c)*.7);
+float m=min(size.x,size.y);vec3 v=vec3((a.x-.5)*size.x,(.5-a.y)*size.y,(dome*.65+l*.45-.35+mv*.6)*m*amt);
+if(real>.5)v.z=(texture2D(dm,a).r-.4)*m*amt*1.1;
+float bp=0.;for(int i=0;i<8;i++){if(b[i].z>0.){vec2 q=(a-b[i].xy)*size/(b[i].z*m);bp=max(bp,pow(max(0.,1.-dot(q,q)),1.5));}}
+if(sel>.5&&real<.5)v.z=0.;v.z+=bp*m*str*(.5+pop*.6);
+float nr=real>.5?smoothstep(.4,.95,texture2D(dm,a).r):smoothstep(.35,.85,dome*.65+l*.45-.2)*(1.-sel);
+v.z+=nr*m*pop*.7;v.z=min(v.z,max(view.x,view.y)*.6);
+float cy=cos(rot.y),sy=sin(rot.y),cx=cos(rot.x),sx=sin(rot.x);
+v=vec3(v.x*cy+v.z*sy,v.y,v.z*cy-v.x*sy);v=vec3(v.x,v.y*cx-v.z*sx,v.y*sx+v.z*cx);
+float D=max(view.x,view.y)*1.3,w=(D-v.z)/D;
+li=.84+l*.1+(dome-.5)*.25*amt;
+li=mix(li,1.,sel*(1.-real))+bp*str*.15+nr*pop*.12;
+gl_Position=vec4((v.x+off.x*w)*2./view.x,(v.y-off.y*w)*2./view.y,-v.z/D*w,w);}`));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision mediump float;uniform sampler2D t,dm;uniform float cut;varying vec2 uv;varying float li;void main(){if(cut>0.&&texture2D(dm,uv).r<cut)discard;gl_FragColor=vec4(texture2D(t,uv).rgb*li,1.);}`));
+  gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return null;gl.useProgram(pr);
+  const N=128,v=[],ix=[];
+  for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)v.push(i/N,j/N);
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*(N+1)+i;ix.push(k,k+1,k+N+1,k+1,k+N+2,k+N+1)}
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(ix),gl.STATIC_DRAW);
+  const at=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(at);gl.vertexAttribPointer(at,2,gl.FLOAT,false,0,0);
+  gl.uniform1i(gl.getUniformLocation(pr,'p'),1);
+  gl.uniform1i(gl.getUniformLocation(pr,'dm'),2);
+  for(const unit of [2,1,0]){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  for(const [n,val] of [[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,n,val);}
+  gl.enable(gl.DEPTH_TEST);
+  return {gl,n:ix.length,u:k=>gl.getUniformLocation(pr,k)};
+}
+$('v2').onclick=()=>{if(!v2&&!G&&!(G=initGL())){say('เครื่องนี้เปิด 3D v2 ไม่ได้');return}v2=!v2;texSrc=null;$('v2').textContent='โหมด 3D v2: '+(v2?'เปิด':'ปิด');if(v2)say('ลากนิ้วเพื่อหมุนดูความลึก')};
+function draw3d(bob){
+  const isV=view.tagName==='VIDEO',w=isV?view.videoWidth:view.naturalWidth,h=isV?view.videoHeight:view.naturalHeight;
+  if(bumpSrc!==view){bumps=[];bumpSrc=view}
+  const ok=(v2||v3||pick||bumps.length)&&view.style.display!=='none'&&w>0&&(!isV||view.readyState>=2);
+  $('gl').style.display=ok?'block':'none';if(!ok)return;view.style.opacity=0;
+  const {gl,n,u}=G,c=$('gl'),r=Math.min(2,devicePixelRatio||1),W=stage.clientWidth,H=stage.clientHeight;
+  if(c.width!==Math.round(W*r)||c.height!==Math.round(H*r)){c.width=W*r;c.height=H*r}
+  if(isV||texSrc!==view){const k=Math.min(1,1024/Math.max(w,h)),a=w*k|0,b=h*k|0;const fresh=texSrc!==view||tc.width!==a||tc.height!==b;if(tc.width!==a||tc.height!==b){tc.width=a;tc.height=b;mc.width=a;mc.height=b}
+    tcg.drawImage(view,0,0,a,b);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,tc);
+    mg.globalAlpha=fresh?1:.2;mg.drawImage(tc,0,0);gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,mc);gl.activeTexture(gl.TEXTURE0);texSrc=view}
+  const fit=Math.min(view.offsetWidth/w,view.offsetHeight/h)*z*(low?.8:.9),lim=v=>Math.max(-1,Math.min(1,v/45));
+  if(v3)calcDepth(w,h,isV);
+  gl.uniform1f(u('pop'),$('popz').value/100*Math.abs(Math.cos(fa*Math.PI)));
+  gl.uniform1f(u('real'),v3&&dSrc===view?1:0);
+  gl.uniform1f(u('cut'),nobg&&v3&&dSrc===view?$('cut').value/100:0);
+  $('back').style.visibility=nobg&&v3?'hidden':'';
+  gl.viewport(0,0,c.width,c.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniform2f(u('size'),w*fit,h*fit);gl.uniform2f(u('view'),W,H);gl.uniform2f(u('off'),ox+fx,oy+fy+bob*18);
+  gl.uniform2f(u('rot'),-lim(y)*.3+bob*.3-(low?.5:0),turn*.55+fa*Math.PI+Math.sin(Date.now()/700)*.16*$('popz').value/100);
+  gl.uniform1f(u('amt'),$('depth').value/100*(1+kick*.8)*(low?.5:1)*Math.cos(fa*Math.PI));
+  rect={w:w*fit,h:h*fit,x:W/2+ox+fx-w*fit/2,y:H/2+oy+fy-h*fit/2};
+  const flat=new Float32Array(24);bumps.forEach((q,i)=>flat.set(q,i*3));
+  gl.uniform3fv(u('b[0]'),flat);gl.uniform1f(u('str'),$('bstr').value/100);gl.uniform1f(u('sel'),pick||bumps.length?1:0);
+  if(pick){gl.uniform2f(u('rot'),0,0);gl.uniform2f(u('off'),ox,oy);gl.uniform1f(u('amt'),$('depth').value/100)}
+  gl.drawElements(gl.TRIANGLES,n,gl.UNSIGNED_SHORT,0);
+}
+let low=false;
+$('low').onclick=()=>{low=!low;$('low').textContent='โหมดมุมเสย: '+(low?'เปิด':'ปิด')};
+const cam=$('cam'),cc=document.createElement('canvas');cc.width=32;cc.height=24;const cg=cc.getContext('2d',{willReadFrequently:true});
+let facing='environment',stream=null,opening=null,torch=false,last_c=null,camAt=0,cf=true,goal=[0,0],fx=0,fy=0,was=null;
+$('camfollow').onclick=()=>{cf=!cf;$('camfollow').textContent='ตามการขยับในกล้อง: '+(cf?'เปิด':'ปิด')};
+const label=()=>{$('cambtn').textContent='โหมดกล้องหลัง: '+(stream&&facing!=='user'?'เปิด':'ปิด');$('front').textContent='กล้องหน้า: '+(stream&&facing==='user'?'เปิด':'ปิด');$('torch').textContent='ไฟฉาย: '+(torch?'เปิด':'ปิด')};
+function camOff(){goal=[0,0];was=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;torch=false;last_c=null;cam.srcObject=null;cam.style.display='none';label()}
+function camOn(){
+  if(stream)return Promise.resolve(true);
+  return opening||(opening=(async()=>{
+    try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing}},audio:false});
+      cam.srcObject=stream;cam.style.display='block';await cam.play();stream.getVideoTracks()[0].onended=camOff;
+      if($('alpha').value==='100')$('alpha').value=60;label();say('เปิดกล้องแล้ว ถ้ามีอะไรขยับหน้ากล้อง ภาพจะเด้งแบบ 3D');return true}
+    catch(e){camOff();say('เปิดกล้องไม่ได้ ต้องอนุญาตกล้อง และเปิดเว็บผ่าน https');return false}
+    finally{opening=null}})());
+}
+async function useCam(f){
+  if(opening)await opening;
+  const same=stream&&facing===f;if(stream)camOff();
+  if(same){$('alpha').value=100;return}
+  facing=f;await camOn();
+}
+$('cambtn').onclick=()=>useCam('environment');
+$('front').onclick=()=>useCam('user');
+let blur=true,faceAI=null,faceLoading=false,faces=[],faceAt=0,frameAt=-1;
+const fc=document.createElement('canvas'),fg=fc.getContext('2d'),mos=document.createElement('canvas'),mosg=mos.getContext('2d');
+fc.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none';cam.after(fc);
+$('faceblur').onclick=()=>{blur=!blur;$('faceblur').textContent='เบลอหน้า: '+(blur?'เปิด':'ปิด')};
+async function loadFace(){
+  faceLoading=true;say('กำลังโหลดระบบเบลอหน้า');
+  try{const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',V=await import(base+'/vision_bundle.mjs');
+    faceAI=await V.FaceDetector.createFromOptions(await V.FilesetResolver.forVisionTasks(base+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'},runningMode:'VIDEO',minDetectionConfidence:.4});
+    say('เบลอหน้าพร้อมแล้ว')}
+  catch(e){say('โหลดระบบเบลอหน้าไม่ได้ ภาพกล้องถูกซ่อนไว้ ตรวจเน็ตแล้วเปิดกล้องใหม่')}
+}
+function faceLoop(){
+  requestAnimationFrame(faceLoop);
+  const on=!!stream,mirror=facing==='user'?'scaleX(-1)':'';
+  cam.style.transform=fc.style.transform=mirror;
+  cam.style.opacity=blur?0:'';fc.style.display=on&&blur?'block':'none';
+  if(!on){faceLoading=false;faces=[];frameAt=-1;fc.width=fc.width;return}
+  if(!blur)return;
+  if(!faceAI){if(!faceLoading)loadFace();fc.width=fc.width;return}
+  const W=cam.videoWidth,H=cam.videoHeight;if(!W||cam.readyState<2||cam.currentTime===frameAt)return;frameAt=cam.currentTime;
+  const cs=getComputedStyle(cam);fc.style.objectFit=cs.objectFit;fc.style.zIndex=cs.zIndex;
+  if(fc.width!==W||fc.height!==H){fc.width=W;fc.height=H}
+  fg.drawImage(cam,0,0,W,H);
+  const found=faceAI.detectForVideo(fc,performance.now()).detections.map(d=>d.boundingBox);
+  if(found.length){faces=found;faceAt=Date.now()}else if(Date.now()-faceAt>600)faces=[];
+  for(const b of faces){
+    const cx=b.originX+b.width/2,cy=b.originY+b.height*.45,rx=b.width*.65,ry=b.height*.8;
+    mos.width=10;mos.height=12;mosg.drawImage(fc,cx-rx,cy-ry,rx*2,ry*2,0,0,10,12);
+    fg.save();fg.beginPath();fg.ellipse(cx,cy,rx,ry,0,0,7);fg.clip();fg.imageSmoothingQuality='high';fg.drawImage(mos,cx-rx,cy-ry,rx*2,ry*2);fg.restore();
+  }
+}
+faceLoop();
+let handOn=false,handAI=null,handLoading=false,handAt=-1;
+const hc=document.createElement('canvas'),hg=hc.getContext('2d');
+hc.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:5;display:none';stage.appendChild(hc);
+const handLabel=()=>{$('hands').textContent='มืออยู่หน้าภาพ: '+(handOn?'เปิด':'ปิด')};
+async function loadHand(){
+  handLoading=true;say('กำลังโหลดระบบจับมือ');
+  try{const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',V=await import(base+'/vision_bundle.mjs');
+    handAI=await V.HandLandmarker.createFromOptions(await V.FilesetResolver.forVisionTasks(base+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:2});
+    say('พร้อมแล้ว ยื่นมือให้กล้องเห็น')}
+  catch(e){handOn=false;handLabel();say('โหลดระบบจับมือไม่ได้ ตรวจเน็ตแล้วลองใหม่')}
+  handLoading=false;
+}
+$('hands').onclick=async()=>{
+  handOn=!handOn;handLabel();
+  if(!handOn){if(stream)$('alpha').value=60;return}
+  if(!await camOn()){handOn=false;handLabel();return}
+  $('alpha').value=100;if(!handAI&&!handLoading)loadHand();
+};
+function handLoop(){
+  requestAnimationFrame(handLoop);
+  const on=handOn&&!!stream&&!!handAI;hc.style.display=on?'block':'none';
+  if(!on){handAt=-1;return}
+  const W=cam.videoWidth,H=cam.videoHeight;if(!W||cam.readyState<2||cam.currentTime===handAt)return;handAt=cam.currentTime;
+  if(hc.width!==W||hc.height!==H){hc.width=W;hc.height=H}
+  hc.style.transform=facing==='user'?'scaleX(-1)':'';
+  hg.clearRect(0,0,W,H);
+  const src=blur?(faceAI?fc:null):cam,hands=handAI.detectForVideo(cam,performance.now()).landmarks;
+  if(!src||!hands.length)return;
+  hg.save();hg.fillStyle=hg.strokeStyle='#000';hg.lineCap=hg.lineJoin='round';hg.shadowColor='#000';hg.shadowBlur=6;
+  for(const h of hands){
+    const q=h.map(v=>[v.x*W,v.y*H]),size=Math.hypot(q[9][0]-q[0][0],q[9][1]-q[0][1]);
+    const path=ids=>{hg.beginPath();ids.forEach((i,n)=>n?hg.lineTo(...q[i]):hg.moveTo(...q[i]))};
+    hg.lineWidth=size*.42;path([0,1,2,5,9,13,17]);hg.closePath();hg.fill();hg.stroke();
+    for(const f of [[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]]){hg.lineWidth=size*(f[0]===1?.36:.28);path(f);hg.stroke()}
+  }
+  hg.shadowBlur=0;hg.globalCompositeOperation='source-in';hg.drawImage(src,0,0,W,H);hg.restore();
+}
+handLoop();
+$('torch').onclick=async()=>{
+  if(!await camOn())return;
+  const t=stream.getVideoTracks()[0];
+  try{if(!(t.getCapabilities&&t.getCapabilities().torch))throw 0;await t.applyConstraints({advanced:[{torch:!torch}]});torch=!torch;last_c=null;label()}
+  catch(e){say('เครื่องหรือเบราว์เซอร์นี้สั่งไฟฉายไม่ได้')}
+};
+function camMotion(){
+  if(!stream||cam.readyState<2||Date.now()-camAt<80)return;camAt=Date.now();
+  cg.drawImage(cam,0,0,32,24);const d=cg.getImageData(0,0,32,24).data,now=[];
+  for(let i=0;i<d.length;i+=4)now.push((d[i]+d[i+1]+d[i+2])/3);
+  if(last_c){const mean=now.reduce((t,v,i)=>t+v-last_c[i],0)/now.length;
+    let n=0,u=0,v=0;now.forEach((q,i)=>{if(Math.abs(q-last_c[i]-mean)>28-$('sens').value*.16){n++;u+=i%32;v+=i>>5}});
+    if(n>14&&n<500){u=(u/n+.5)/32-.5;if(facing==='user')u=-u;v=(v/n+.5)/24-.5;
+      const speed=was?Math.hypot(u-was[0],v-was[1]):0;was=[u,v];
+      const W=stage.clientWidth,H=stage.clientHeight,k=Math.max(W/cam.videoWidth,H/cam.videoHeight),lim=(q,m)=>Math.max(-m,Math.min(m,q));
+      const nx=lim(u*cam.videoWidth*k,W*.4),ny=lim(v*cam.videoHeight*k,H*.4);
+      if(Math.abs(nx-goal[0])>18)goal[0]+=(nx-goal[0])*.35;
+      if(Math.abs(ny-goal[1])>18)goal[1]+=(ny-goal[1])*.35;
+      if(!cf)jv-=Math.min(250,speed*1500)}
+    else was=null}
+  last_c=now;
+}
+let flip=false,fa=0;
+$('flipbtn').onclick=()=>{flip=!flip;$('flipbtn').textContent='หันหลัง: '+(flip?'เปิด':'ปิด')};
+let v3=false,depther=null,dBusy=false,dSrc=null,dAt=0,dTime=-1,T=null;
+const dc=document.createElement('canvas'),dg=dc.getContext('2d');
+function startAI(){
+  const code=`let run;onmessage=async({data:d})=>{try{
+if(!run){const T=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5');
+const p=await T.pipeline('depth-estimation','onnx-community/depth-anything-v2-small',{dtype:'q8'});run=i=>p(new T.RawImage(i.data,i.width,i.height,4).rgb())}
+if(!d.img){postMessage({id:d.id});return}
+const m=(await run(d.img)).depth,px=new Uint8ClampedArray(m.width*m.height*4);
+for(let i=0;i<m.width*m.height;i++){const v=m.data[i*m.channels];px.set([v,v,v,255],i*4)}
+postMessage({id:d.id,w:m.width,h:m.height,px},[px.buffer])}catch(e){postMessage({id:d.id,err:String(e)})}}`;
+  const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),wk=new Worker(url,{type:'module'}),wait=new Map();let id=0;
+  const fail=()=>{wk.terminate();depther=null;wait.forEach(p=>p.no(new Error('ai')));wait.clear()};
+  const ask=(img,ms)=>new Promise((ok,no)=>{const n=++id,t=setTimeout(fail,ms);
+    wait.set(n,{ok:v=>{clearTimeout(t);ok(v)},no:e=>{clearTimeout(t);no(e)}});wk.postMessage({id:n,img})});
+  wk.onmessage=({data:d})=>{const p=wait.get(d.id);if(!p)return;wait.delete(d.id);if(d.err)p.no(new Error(d.err));else p.ok(d)};
+  wk.onerror=fail;
+  const run=async c=>{const d=await ask(c.getContext('2d').getImageData(0,0,c.width,c.height),60000),o=document.createElement('canvas');
+    o.width=d.w;o.height=d.h;o.getContext('2d').putImageData(new ImageData(d.px,d.w,d.h),0,0);return {depth:{toCanvas:()=>o}}};
+  return ask(null,180000).then(()=>run,e=>{wk.terminate();throw e});
+}
+$('v3').onclick=async()=>{
+  if(!v3&&!G&&!(G=initGL())){say('เครื่องนี้เปิด 3D v3 ไม่ได้');return}
+  v3=!v3;dSrc=null;texSrc=null;$('v3').textContent='โหมด 3D v3 (AI): '+(v3?'เปิด':'ปิด');
+  if(!v3||depther)return;
+  say('กำลังโหลดโมเดล 3D ครั้งแรกใช้เน็ตหลายสิบ MB รอสักครู่');
+  try{depther=startAI();await depther;say('โหลดโมเดลแล้ว กำลังคำนวณความลึก')}
+  catch(e){depther=null;if(v3)$('v3').click();say('โหลดโมเดลไม่ได้ ตรวจเน็ต และเปิดเว็บผ่าน https')}
+};
+const cache=new Map();let prep=null,dIdx=-1;
+$('clear').addEventListener('click',()=>cache.clear());
+const once=(el,ev)=>new Promise((ok,no)=>{const t=setTimeout(()=>no(new Error(ev)),8000);el.addEventListener(ev,()=>{clearTimeout(t);ok()},{once:true})});
+let chain=Promise.resolve();
+const infer=(run,img)=>chain=chain.catch(()=>{}).then(()=>run(img));
+const note=(t,n)=>{$('load').hidden=!t;$('loadtext').textContent=t;$('loadbar').value=n||0};
+async function prepare(src){
+  const url=src.src,name=src.alt||(items.find(i=>i.url===url)||{}).name||'คลิป';prep=url;
+  const gone=()=>!items.some(i=>i.url===url),v=document.createElement('video');
+  try{note('กำลังโหลดโมเดล');const run=await depther;
+    v.muted=true;v.playsInline=true;v.preload='auto';const ready=once(v,'loadeddata');v.src=url;v.load();await ready;
+    const dur=v.duration;if(!isFinite(dur)||!dur)throw new Error('duration');
+    const fps=Math.min(8,600/dur),n=Math.max(1,Math.ceil(dur*fps)),k=Math.min(1,256/Math.max(v.videoWidth,v.videoHeight)),frames=[];
+    const c=document.createElement('canvas');c.width=Math.max(1,v.videoWidth*k|0);c.height=Math.max(1,v.videoHeight*k|0);const g=c.getContext('2d');
+    for(let i=0;i<n&&!gone();i++){
+      const t=Math.min(i/fps,Math.max(0,dur-.05));
+      if(Math.abs(v.currentTime-t)>.001){const done=once(v,'seeked');v.currentTime=t;await done}
+      g.drawImage(v,0,0,c.width,c.height);frames.push((await infer(run,c)).depth.toCanvas());
+      await new Promise(r=>setTimeout(r,30));
+      const pc=Math.round((i+1)/n*100);note('เตรียม '+name.slice(0,14)+' '+pc+'%',pc);
+    }
+    if(frames.length===n){cache.set(url,{fps,frames});note('');say('เตรียม '+name+' เสร็จแล้ว')}else note('');
+  }catch(e){note('');if(!gone()){cache.set(url,{live:true});say('เตรียมคลิปล่วงหน้าไม่สำเร็จ จะคำนวณไปเรื่อย ๆ แทน')}}
+  v.removeAttribute('src');v.load();prep=null;
+}
+async function calcDepth(w,h,isV){
+  if(!depther)return;
+  if(isV){const c=cache.get(view.src);
+    if(!c){if(!prep)prepare(view);return}
+    if(!c.live){const i=Math.max(0,Math.min(c.frames.length-1,Math.round(view.currentTime*c.fps)));
+      if(dSrc!==view||i!==dIdx){const {gl}=G;gl.activeTexture(gl.TEXTURE2);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,c.frames[i]);gl.activeTexture(gl.TEXTURE0);dSrc=view;dIdx=i}
+      return}}
+
+  if(dBusy||(dSrc===view&&(!isV||view.currentTime===dTime||Date.now()-dAt<600)))return;
+  dBusy=true;const src=view;
+  try{const run=await depther,k=Math.min(1,384/Math.max(w,h));dTime=isV?src.currentTime:0;
+    dc.width=Math.max(1,w*k|0);dc.height=Math.max(1,h*k|0);dg.drawImage(src,0,0,dc.width,dc.height);
+    const out=await infer(run,dc);
+    if(v3&&src===view){const {gl}=G;gl.activeTexture(gl.TEXTURE2);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,out.depth.toCanvas());gl.activeTexture(gl.TEXTURE0);
+      if(dSrc!==src)say('3D v3 พร้อมแล้ว ลากนิ้วเพื่อหมุนดู');dSrc=src}
+  }catch(e){say('คำนวณความลึกไม่สำเร็จ')}
+  dAt=Date.now();dBusy=false;
+}
+$('pickbtn').onclick=()=>{if(!pick&&!G&&!(G=initGL())){say('เครื่องนี้เลือกจุดนูนไม่ได้');return}pick=!pick;texSrc=null;$('pickbtn').textContent='เลือกจุดนูน: '+(pick?'เปิด':'ปิด');
+  say(pick?'แตะตรงที่อยากให้นูน ได้สูงสุด 8 จุด เสร็จแล้วกดปิด':'ลากนิ้วเพื่อหมุนดูจุดนูน')};
+$('undo').onclick=()=>bumps.pop();$('nobump').onclick=()=>{bumps=[]};
+let pt=0,pk=0,jy=0,jv=0,vx=0,vy=0;
+let nobg=false;
+$('bgbtn').onclick=()=>{nobg=!nobg;$('bgbtn').textContent='ลบพื้นหลัง: '+(nobg?'เปิด':'ปิด');if(nobg&&!v3)$('v3').click()};
+(function loop(){
+  requestAnimationFrame(loop);
+  if(zoneOn)watch();
+  camMotion();
+  if(hit&&!updown)impact();
+  if(document.body.classList.contains('fill')&&view.style.display!=='none'){try{$('back').getContext('2d').drawImage(view,0,0,32,18)}catch(e){}}
+  const playing=items.some(i=>i.el&&!i.el.paused&&i.el.node);
+  if(an&&playing&&!zoneOn&&$('band').value!=='off'){
+    an.getByteFrequencyData(data);
+    const [lo,hi]=$('band').value.split(',').map(Number),hz=ac.sampleRate/an.fftSize;
+    let s=0,n=0;for(let i=Math.max(1,lo/hz|0);i<=hi/hz&&i<data.length;i++){s+=data[i];n++}
+    const e=s/n,now=Date.now();
+    if(e>25&&e>avg*(1.5-$('sens').value/250)&&now-last>220){last=now;kick=level()/100;buzz(Math.round(15+level()*1.3))}
+    avg=avg*.93+e*.07;
+  }
+  x+=(tx-x)*.2;y+=(ty-y)*.2;kick*=.85;
+  const now=performance.now();let target=0;
+  if(held.size){const p=[...held.values()];target=p.reduce((t,v)=>t+v[0],0)/p.length;
+    kick=Math.max(kick,level()/100);
+    if(now-holdAt>800){holdAt=now;if(motor&&level()&&navigator.vibrate)navigator.vibrate(level()<100?Array(20).fill([Math.max(10,level()*.5|0),50-Math.max(10,level()*.5|0)||1]).flat():1000)}}
+  side+=(target-side)*.25;
+  const dt=Math.min(.033,(now-(pt||now))/1000);pt=now;
+  const on=stream&&cf&&!pick;if(on){x=0;y=0}
+  const push=kick-pk;pk=kick;if(!on&&!held.size&&push>.05)jv-=push*550;
+  const drive=held.size?Math.sin(now*.025)*level()*.2:0;
+  jv+=(200*(drive-jy)-11*jv)*dt;jy+=jv*dt;
+  vx+=(30*((on?goal[0]:0)-fx)-11*vx)*dt;fx+=vx*dt;vy+=(30*((on?goal[1]:0)-fy)-11*vy)*dt;fy+=vy*dt;
+  const bob=Math.max(-1.6,Math.min(1.6,(jy+vy*.02)/18));
+  const j=a=>(Math.random()-.5)*kick*a;
+  const md=main();if(md&&isFinite(md.duration)){if(!seeking)$('seek').value=md.currentTime/md.duration*1000;$('time').textContent=clock(md.currentTime)+' / '+clock(md.duration)}
+  view.style.boxShadow=three?'0 24px 50px #000,0 0 40px #7b5cff66':'none';
+  turn+=((drag?Math.max(-1,Math.min(1,x/45)):0)-turn)*.15;
+  fa+=((flip?1:0)-fa)*.1;
+  const deep=fa>.001||Math.abs(bob)>.02||low||three||kick>.02;
+  view.style.transform=(deep?`perspective(600px) translateY(${bob*18}px) rotateX(${(low?30:0)+bob*12+(three?4-y*.4:0)}deg) `+(three?`rotateY(${turn*22}deg) `:'')+`rotateY(${fa*180}deg) `:'')+`translate(${x+ox+fx}px,${y+oy+fy}px) scale(${z*(low?.85:1)})`;
+  view.style.opacity=$('gl').style.opacity=$('alpha').value/100;
+  if(G)draw3d(bob);
+})();
+</script>
+</body>
+</html>
